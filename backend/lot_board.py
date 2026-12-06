@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from backend.auth_session import require_user
+from backend import grind_clock
 from backend.cut_stubs.fineness_block_release import FinenessGateError, assert_fineness_before_release
 from backend.cut_stubs.release_dual_stamp import DualStampError, assert_dual_stamp_on_release
 from backend.cut_stubs.swatch_before_lock import SwatchLockGateError
@@ -250,6 +251,71 @@ def get_lot(
     )
     card["audit"] = audit
     return card
+
+
+# ---------------------------------------------------------------------------
+# inkgrind-06：研磨看板主秒表（权威读数）+ 乙路径影子草稿
+# ---------------------------------------------------------------------------
+
+@router.get("/api/lots/{lot_id}/grind-clock")
+def get_grind_clock(
+    lot_id: int,
+    user: dict[str, Any] = Depends(require_user),
+    db: Database = Depends(get_database),
+) -> dict[str, Any]:
+    """看板研磨主秒表快照。
+
+    主秒表只显示正式钟读数，且仅在溶剂阀回讯正常且正式钟 running 时走字；
+    阀断时返回冻结/零读数。影子草稿在 ``draft`` 字段单独返回，
+    由分散釜页边缘草稿角渲染，绝不并入 ``board_stopwatch``。
+    """
+    try:
+        return grind_clock.build_snapshot(db, lot_id)
+    except grind_clock.ClockNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/api/lots/{lot_id}/grind-clock/start")
+def start_grind_clock(
+    lot_id: int,
+    user: dict[str, Any] = Depends(require_user),
+    db: Database = Depends(get_database),
+) -> dict[str, Any]:
+    """看板开研磨钟。
+
+    阀回讯正常 → 开正式钟（clock_kind=official）；
+    阀回讯中断 → 只开/复用影子草稿（clock_kind=shadow），
+    看板主秒表保持停止，草稿秒数不进正式行。
+    """
+    try:
+        snapshot, kind = grind_clock.start_board_clock(db, lot_id, actor=user["username"])
+    except grind_clock.ClockNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except grind_clock.ClockNotBound as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        **snapshot,
+        "clock_kind": kind,
+        "message": (
+            "阀回讯正常，正式研磨钟已启动"
+            if kind == "official"
+            else "溶剂阀回讯中断：仅开启影子计时草稿，看板主秒表保持停止；草稿见分散釜页边缘"
+        ),
+    }
+
+
+@router.post("/api/lots/{lot_id}/grind-clock/reconcile")
+def reconcile_grind_clock(
+    lot_id: int,
+    user: dict[str, Any] = Depends(require_user),
+    db: Database = Depends(get_database),
+) -> dict[str, Any]:
+    """把阀断期间误走的正式钟秒数剔除到草稿角，正式钟停在断讯读数。"""
+    try:
+        snapshot, info = grind_clock.reconcile_lot(db, lot_id)
+    except grind_clock.ClockNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {**snapshot, "reconciled": info}
 
 
 class FinenessBody(BaseModel):

@@ -85,6 +85,30 @@
         body: JSON.stringify(payload),
       });
     },
+    setValve(kettleNo, ok) {
+      return request("/api/kettles/" + kettleNo + "/valve", {
+        method: "POST",
+        body: JSON.stringify({ ok: !!ok }),
+      });
+    },
+    startGrindTimer(kettleNo, lotId) {
+      return request(
+        "/api/kettles/" + kettleNo + "/grind-timer?lot_id=" + encodeURIComponent(lotId),
+        { method: "POST" }
+      );
+    },
+    kettleDrafts(kettleNo) {
+      return request("/api/kettles/" + kettleNo + "/grind-drafts");
+    },
+    grindClock(lotId) {
+      return request("/api/lots/" + lotId + "/grind-clock");
+    },
+    startGrindClock(lotId) {
+      return request("/api/lots/" + lotId + "/grind-clock/start", { method: "POST" });
+    },
+    reconcileGrindClock(lotId) {
+      return request("/api/lots/" + lotId + "/grind-clock/reconcile", { method: "POST" });
+    },
     compareSwatch(payload) {
       return request("/api/lab/swatch", { method: "POST", body: JSON.stringify(payload) });
     },

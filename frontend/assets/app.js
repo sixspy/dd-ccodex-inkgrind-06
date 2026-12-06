@@ -35,6 +35,7 @@ const LoginView = {
           </div>
           <button class="btn primary" type="submit" style="width:100%;margin-top:0.75rem">进入看板</button>
         </form>
+        <p class="login-hint">演示账号 mixer01 · 登录身份为「研磨员一号」，不使用借来的会话</p>
       </div>
     </div>
   `,
@@ -54,6 +55,7 @@ const LotDrawer = {
   template: `
     <aside class="drawer" v-if="lot">
       <h2>{{ lot.lot_code }} · {{ lot.hue_name }}</h2>
+      <grind-clock-widget :lot-id="lot.id"></grind-clock-widget>
       <div class="stats-rail">
         <div class="stat-chip"><strong>{{ lot.board_column }}</strong>当前栏</div>
         <div class="stat-chip"><strong>{{ lot.kettle_no || '—' }}</strong>釜号</div>
@@ -199,7 +201,7 @@ const KanbanBoard = {
   `,
 };
 
-createApp({
+const app = createApp({
   components: {
     LoginView,
     KanbanBoard,
@@ -422,4 +424,10 @@ createApp({
       <dispatch-panel v-else-if="tab === 'dispatch'" />
     </div>
   `,
-}).mount("#app");
+});
+
+// inkgrind-06：研磨看板主秒表组件全局注册，供批次详情抽屉使用。
+if (window.GrindClockWidget) {
+  app.component("GrindClockWidget", window.GrindClockWidget);
+}
+app.mount("#app");

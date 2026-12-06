@@ -426,3 +426,361 @@ a {
     max-height: 45vh;
   }
 }
+
+/* =========================================================================
+   inkgrind-06 · 溶剂阀回讯断禁开研磨计时
+   看板主秒表 / 阀位指针 / 三灯分立 / 分散釜页缘影子草稿角
+   ========================================================================= */
+
+.login-hint {
+  margin-top: 0.85rem;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+  text-align: center;
+  line-height: 1.5;
+}
+
+.ok-text {
+  color: var(--ink-success);
+}
+
+.lamp-ok-text {
+  color: var(--ink-success);
+}
+
+.lamp-danger-text {
+  color: var(--ink-danger);
+}
+
+.action-banner {
+  margin-top: 0.75rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  font-size: 0.8rem;
+}
+
+.ok-banner {
+  border: 1px solid var(--ink-success);
+  color: var(--ink-success);
+  background: rgba(94, 207, 138, 0.08);
+}
+
+.muted-tag {
+  color: var(--ink-muted);
+  border-color: var(--ink-border);
+}
+
+/* ---- 研磨看板抽屉里的主秒表 ---- */
+.grind-clock-widget {
+  margin: 0.6rem 0 0.8rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--ink-border);
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(232, 168, 73, 0.08), rgba(155, 109, 255, 0.08));
+}
+
+.grind-clock-widget.is-valve-broken {
+  border-color: rgba(255, 107, 122, 0.55);
+  background: rgba(255, 107, 122, 0.06);
+}
+
+.clock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.clock-head h4 {
+  margin: 0;
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
+}
+
+.clock-status {
+  font-size: 0.68rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ink-border);
+  white-space: nowrap;
+}
+
+.clock-status.ok {
+  color: var(--ink-success);
+  border-color: var(--ink-success);
+}
+
+.clock-status.danger {
+  color: var(--ink-danger);
+  border-color: var(--ink-danger);
+}
+
+.clock-status.muted {
+  color: var(--ink-muted);
+}
+
+.stopwatch-digits {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 2.1rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: center;
+  padding: 0.35rem 0 0.15rem;
+  color: var(--ink-amber);
+  font-variant-numeric: tabular-nums;
+}
+
+.stopwatch-digits.ticking {
+  text-shadow: 0 0 14px rgba(232, 168, 73, 0.45);
+}
+
+.is-valve-broken .stopwatch-digits {
+  color: var(--ink-muted);
+  text-shadow: none;
+}
+
+.valve-pointer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.76rem;
+  color: var(--ink-text);
+  margin: 0.15rem 0 0.45rem;
+}
+
+/* 阀位指针：一个小圆表盘 + 指针，关闭时指针摆到左侧红区 */
+.valve-pointer {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--ink-border);
+  background: radial-gradient(circle at 50% 50%, var(--ink-card), var(--ink-surface));
+  display: inline-block;
+  flex: 0 0 auto;
+}
+
+.valve-pointer::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: var(--ink-text);
+}
+
+.valve-needle {
+  position: absolute;
+  left: 50%;
+  bottom: 50%;
+  width: 2px;
+  height: 9px;
+  margin-left: -1px;
+  border-radius: 2px;
+  background: var(--ink-success);
+  transform-origin: 50% 100%;
+  transform: rotate(45deg);
+  transition: transform 0.35s ease, background 0.35s ease;
+}
+
+.valve-pointer.closed {
+  border-color: var(--ink-danger);
+}
+
+.valve-pointer.closed .valve-needle {
+  background: var(--ink-danger);
+  transform: rotate(-135deg);
+}
+
+.valve-pointer-mini {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.65rem;
+  padding: 2px 6px 2px 4px;
+  border-radius: 6px;
+  border: 1px solid var(--ink-border);
+  color: var(--ink-text);
+}
+
+.valve-pointer-mini .valve-pointer {
+  width: 16px;
+  height: 16px;
+}
+
+.valve-pointer-mini .valve-needle {
+  height: 6px;
+}
+
+.valve-pointer-mini.open {
+  border-color: var(--ink-success);
+  color: var(--ink-success);
+}
+
+.valve-pointer-mini.closed {
+  border-color: var(--ink-danger);
+  color: var(--ink-danger);
+}
+
+.lamp-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 0.55rem;
+}
+
+.lamp {
+  font-size: 0.65rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--ink-border);
+  color: var(--ink-muted);
+}
+
+.lamp.on-ok {
+  color: var(--ink-success);
+  border-color: var(--ink-success);
+  background: rgba(94, 207, 138, 0.08);
+}
+
+.lamp.on-danger {
+  color: var(--ink-danger);
+  border-color: var(--ink-danger);
+  background: rgba(255, 107, 122, 0.1);
+}
+
+.lamp.on-warn {
+  color: var(--ink-amber);
+  border-color: var(--ink-amber);
+}
+
+.clock-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.clock-note {
+  margin: 0.5rem 0 0;
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.draft-hint {
+  color: var(--ink-violet);
+}
+
+.kettle-actions,
+.kettle-clock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 0.5rem;
+}
+
+/* ---- 分散釜页 + 页缘草稿角布局 ---- */
+.kettle-page {
+  padding: 1rem 1.25rem 2rem;
+}
+
+.kettle-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  margin-top: 0.75rem;
+}
+
+.kettle-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.draft-corner {
+  flex: 0 0 270px;
+  width: 270px;
+  position: sticky;
+  top: 96px;
+  max-height: calc(100vh - 120px);
+  overflow-y: auto;
+  padding: 0.85rem;
+  border: 1px dashed var(--ink-violet);
+  border-radius: 14px;
+  background: rgba(31, 24, 40, 0.86);
+  box-shadow: 0 0 22px rgba(155, 109, 255, 0.18);
+}
+
+.draft-corner-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.draft-corner-head h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--ink-violet);
+}
+
+.draft-item {
+  margin-top: 0.6rem;
+  padding: 0.6rem 0.65rem;
+  border: 1px solid var(--ink-border);
+  border-radius: 10px;
+  background: var(--ink-card);
+}
+
+.draft-item.draft-state-promoted {
+  border-color: rgba(94, 207, 138, 0.5);
+}
+
+.draft-item.draft-state-quarantined {
+  border-color: rgba(232, 168, 73, 0.55);
+}
+
+.draft-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.78rem;
+}
+
+.draft-clock {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ink-violet);
+  font-variant-numeric: tabular-nums;
+  margin: 2px 0;
+}
+
+.draft-state-promoted .draft-clock {
+  color: var(--ink-success);
+}
+
+.draft-state-quarantined .draft-clock {
+  color: var(--ink-amber);
+}
+
+.draft-note {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 1280px) {
+  .kettle-layout {
+    flex-direction: column;
+  }
+
+  .draft-corner {
+    flex-basis: auto;
+    width: 100%;
+    position: static;
+    max-height: none;
+  }
+}

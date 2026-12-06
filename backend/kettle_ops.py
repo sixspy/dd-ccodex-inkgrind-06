@@ -9,11 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from backend.auth_session import require_user
+from backend import grind_clock
 from backend.cut_stubs.dual_feed_race import DualFeedRaceError, assert_single_channel_feed
 from backend.cut_stubs.dual_grind_kettle_claim import KettleClaimError, assert_kettle_not_double_claimed
 from backend.cut_stubs.feed_solvent_same_pen import SamePenAlignError, assert_wet_and_solvent_same_pen
 from backend.cut_stubs.kettle_align_feed import KettleAlignError, assert_kettle_aligned_for_feed
-from backend.cut_stubs.solvent_valve_grind_timer import SolventValveTimerError, assert_valve_before_grind_timer
+from backend.cut_stubs.solvent_valve_grind_timer import SolventValveTimerError
 from backend.sqlite_boot import Database, fetch_all, fetch_one, get_database
 
 router = APIRouter(tags=["kettles"])
@@ -157,12 +158,32 @@ def set_valve(
     user: dict[str, Any] = Depends(require_user),
     db: Database = Depends(get_database),
 ) -> dict[str, Any]:
-    db.conn.execute(
-        "UPDATE kettle_units SET solvent_valve_ok=? WHERE kettle_no=?",
-        (1 if body.ok else 0, kettle_no),
-    )
-    db.conn.commit()
-    return {"kettle": kettle_dict(fetch_one(db.conn, "SELECT * FROM kettle_units WHERE kettle_no=?", (kettle_no,)))}
+    """溶剂阀回讯写入。
+
+    回讯翻转与时钟状态转换在同一事务：断讯即冻结正式钟；
+    恢复即把影子草稿原子升正（正式钟从零起，草稿秒不并入）。
+    注意：清洗灯/粘度灯是另外两盏灯，不会写本字段。
+    """
+    try:
+        kettle_row, transition = grind_clock.apply_valve_feedback(
+            db, kettle_no, body.ok, actor=user["username"]
+        )
+    except grind_clock.ClockNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"kettle": kettle_dict(kettle_row), "clock_transition": transition}
+
+
+@router.get("/api/kettles/{kettle_no}/grind-drafts")
+def list_grind_drafts(
+    kettle_no: int,
+    user: dict[str, Any] = Depends(require_user),
+    db: Database = Depends(get_database),
+) -> dict[str, Any]:
+    """分散釜页边缘「影子计时草稿角」数据（不占用研磨看板主秒表）。"""
+    kettle = fetch_one(db.conn, "SELECT kettle_no FROM kettle_units WHERE kettle_no=?", (kettle_no,))
+    if not kettle:
+        raise HTTPException(status_code=404, detail="釜不存在")
+    return {"kettle_no": kettle_no, "drafts": grind_clock.list_kettle_drafts(db, kettle_no)}
 
 
 @router.post("/api/kettles/{kettle_no}/grind-timer")
@@ -172,20 +193,25 @@ def start_grind_timer(
     user: dict[str, Any] = Depends(require_user),
     db: Database = Depends(get_database),
 ) -> dict[str, Any]:
-    kettle = fetch_one(db.conn, "SELECT * FROM kettle_units WHERE kettle_no=?", (kettle_no,))
-    lot = fetch_one(db.conn, "SELECT * FROM ink_lots WHERE id=?", (lot_id,))
-    if not kettle or not lot:
-        raise HTTPException(status_code=404, detail="釜或批次不存在")
+    """甲路径：开研磨正式计时。
+
+    阀回讯核对与正式计时行写入在同一个 ``BEGIN IMMEDIATE`` 事务内；
+    阀回讯中断时抛出 422，正式计时行零增（无钟行、无标志、无秒数）。
+    """
     try:
-        assert_valve_before_grind_timer(kettle)
+        snapshot = grind_clock.start_official_for_kettle(
+            db, kettle_no, lot_id, actor=user["username"]
+        )
     except SolventValveTimerError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    db.conn.execute(
-        "UPDATE ink_lots SET grind_timer_started=1, updated_at=? WHERE id=?",
-        (_now(), lot_id),
-    )
-    db.conn.commit()
-    return {"lot_id": lot_id, "grind_timer_started": True}
+    except grind_clock.ClockNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {
+        "lot_id": lot_id,
+        "grind_timer_started": True,
+        "clock_kind": "official",
+        "clock": snapshot,
+    }
 
 
 @router.post("/api/kettles/{kettle_no}/release-channel")

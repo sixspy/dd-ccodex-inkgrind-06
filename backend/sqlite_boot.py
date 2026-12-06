@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Generator, Iterable
 
 _CONN_LOCK = threading.Lock()
-_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 5
 
 DEFAULT_DB = os.environ.get(
     "INKGRIND_DB",
@@ -90,6 +90,7 @@ DDL_STATEMENTS: tuple[str, ...] = (
         channel_a_open INTEGER NOT NULL DEFAULT 1,
         channel_b_open INTEGER NOT NULL DEFAULT 1,
         solvent_valve_ok INTEGER NOT NULL DEFAULT 1,
+        valve_feedback_at TEXT,
         last_wash_hue TEXT,
         wash_complete INTEGER NOT NULL DEFAULT 1
     );
@@ -187,6 +188,43 @@ DDL_STATEMENTS: tuple[str, ...] = (
         detail TEXT,
         created_at TEXT NOT NULL
     );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS grind_official_clocks (
+        lot_id INTEGER PRIMARY KEY,
+        kettle_no INTEGER NOT NULL,
+        state TEXT NOT NULL DEFAULT 'idle',
+        started_at TEXT,
+        banked_seconds INTEGER NOT NULL DEFAULT 0,
+        valve_frozen_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (lot_id) REFERENCES ink_lots(id)
+    );
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS grind_timer_drafts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        lot_id INTEGER NOT NULL,
+        kettle_no INTEGER NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'shadow',
+        status TEXT NOT NULL DEFAULT 'active',
+        started_at TEXT NOT NULL,
+        elapsed_seconds INTEGER NOT NULL DEFAULT 0,
+        promoted_at TEXT,
+        note TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (lot_id) REFERENCES ink_lots(id)
+    );
+    """,
+    """
+    CREATE UNIQUE INDEX IF NOT EXISTS ux_grind_draft_active_lot
+        ON grind_timer_drafts(lot_id) WHERE status='active';
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_grind_draft_kettle
+        ON grind_timer_drafts(kettle_no, status);
     """,
     """
     CREATE INDEX IF NOT EXISTS idx_lots_column ON ink_lots(board_column);
@@ -352,8 +390,17 @@ def load_seed_json(conn: sqlite3.Connection, fixtures_dir: Path | None = None) -
     conn.commit()
 
 
+def _migrate_schema(conn: sqlite3.Connection) -> None:
+    """对旧库做最小增量迁移（新库的 DDL 已含全部列）。"""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(kettle_units)").fetchall()}
+    if "valve_feedback_at" not in cols:
+        conn.execute("ALTER TABLE kettle_units ADD COLUMN valve_feedback_at TEXT")
+        conn.commit()
+
+
 def ensure_bootstrap(conn: sqlite3.Connection) -> None:
     init_database(conn)
+    _migrate_schema(conn)
     existing = fetch_one(conn, "SELECT id FROM users WHERE username=?", ("mixer01",))
     if existing is None:
         now = _utc_now()
@@ -382,28 +429,52 @@ def ensure_bootstrap(conn: sqlite3.Connection) -> None:
 
 
 class Database:
-    """应用级数据库句柄。"""
+    """应用级数据库句柄。
+
+    FastAPI 同步端点跑在 anyio 线程池里，并发请求会落在不同线程。
+    单个 sqlite3 连接跨线程复用虽可关闭线程检查，但游标交错仍有风险；
+    因此 ``conn`` 按线程惰性给出独立连接（同一线程内复用），
+    写事务再配合 ``BEGIN IMMEDIATE`` 与领域层进程锁保证争用安全。
+    """
 
     def __init__(self, path: str | None = None) -> None:
         self.path = path or DEFAULT_DB
-        self._conn = connect(self.path)
-        ensure_bootstrap(self._conn)
+        self._main_conn = connect(self.path)
+        ensure_bootstrap(self._main_conn)
+        self._local = threading.local()
+        self._conns: list[sqlite3.Connection] = [self._main_conn]
+        self._conns_lock = threading.Lock()
+        # 构造线程（通常是测试主线程/启动线程）复用引导连接。
+        self._local.conn = self._main_conn
 
     @property
     def conn(self) -> sqlite3.Connection:
-        return self._conn
+        conn = getattr(self._local, "conn", None)
+        if conn is None:
+            conn = connect(self.path)
+            self._local.conn = conn
+            with self._conns_lock:
+                self._conns.append(conn)
+        return conn
 
     @contextmanager
     def transaction(self) -> Generator[sqlite3.Connection, None, None]:
+        conn = self.conn
         try:
-            yield self._conn
-            self._conn.commit()
+            yield conn
+            conn.commit()
         except Exception:
-            self._conn.rollback()
+            conn.rollback()
             raise
 
     def close(self) -> None:
-        self._conn.close()
+        with self._conns_lock:
+            for conn in self._conns:
+                try:
+                    conn.close()
+                except sqlite3.Error:
+                    pass
+            self._conns.clear()
 
 
 _shared_db: Database | None = None
